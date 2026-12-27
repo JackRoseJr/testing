@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Seamrippers screen size test</title>
+<meta name="author" content="Produced by Jack Orville Rose Jr"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#000}
+#game{position:fixed;left:50%;top:50%;border:0;transform-origin:0 0;background:#000}
+#lab{position:fixed;z-index:8;right:10px;top:50%;transform:translateY(-50%);width:222px;box-sizing:border-box;padding:12px;border-radius:12px;background:#24447af2;color:#fff;font:700 14px/1.35 system-ui,sans-serif;box-shadow:0 4px 18px #0008;max-height:calc(100vh - 16px);overflow-y:auto}
+#lab.shut{width:auto;padding:0}#lab.shut>:not(#tog){display:none}
+#lab button{font:inherit;color:#1b2f55;display:block;width:100%;min-height:38px;margin:6px 0 0;padding:6px 10px;text-align:left;background:#fff;border:2px solid #fff;border-radius:8px;cursor:pointer}
+#lab button[aria-pressed=true]{background:#ffd35a;border-color:#ffd35a}#lab button:focus-visible{outline:3px solid #ff8a5a;outline-offset:1px}#lab button:disabled{opacity:.55;cursor:default}
+#lab #tog{margin:0;text-align:center}#lab #heavy{background:#e8573f;border-color:#e8573f;color:#fff;text-align:center}
+#lab p{margin:8px 0 0}#now,#lab table{font-variant-numeric:tabular-nums}#lab table{width:100%;border-collapse:collapse;margin-top:8px;font-size:13px}#lab td{padding:2px 0}#lab td+td{text-align:right}
+</style></head>
+<body>
+<iframe id="game" title="Seamrippers" src="game/index.html?sizetest" allow="gamepad; autoplay; fullscreen"></iframe>
+<div id="lab" role="group" aria-label="Screen size test">
+<button id="tog" aria-expanded="true">Hide size test</button><p id="now">Loading</p>
+<button data-i="0">Full</button><button data-i="1">Half the pixels</button><button data-i="2">A quarter</button>
+<button id="edge">Edges: black border</button><button id="heavy">Heavy race test, 2 min</button><div id="out" aria-live="polite"></div></div>
+<script>
+/* Screen size test for Seamrippers. The game sits in a frame that shrinks, so its menus and scores shrink with it. */
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id), SIZES = [[1, 'Full'], [.7071, 'Half the pixels'], [.5, 'A quarter']], FAST = window.LAB_FAST || 1, lab = $('lab'), out = $('out'), F = $('game');
+  let k = 1, fill = false, busy = false, dim = '', fps = 0, seen = 0, t0 = 0;
+  const win = () => F.contentWindow, A = () => win().__G, sleep = ms => new Promise(r => setTimeout(r, ms)), raf = f => win().requestAnimationFrame(f), two = () => new Promise(r => raf(() => raf(r)));
+  function place() { const w = Math.round(innerWidth * k), h = Math.round(innerHeight * k), s = fill ? innerWidth / w : 1; F.style.width = w + 'px'; F.style.height = h + 'px'; F.style.transform = `scale(${s}) translate(-50%,-50%)`; if (A()) { win().innerWidth; A().resize(); } }
+  const canvas = () => win().document.getElementById('c');
+  function show() { const c = A() && canvas(); $('now').textContent = c ? `${c.width} × ${c.height}, ${Math.round(fps)} FPS` : 'Loading'; lab.querySelectorAll('[data-i]').forEach(b => b.setAttribute('aria-pressed', SIZES[b.dataset.i][0] === k)); $('edge').textContent = fill ? 'Edges: stretched to fill' : 'Edges: black border'; }
+  const count = t => { seen++; if (!t0) t0 = t; if (t - t0 > 1000) { fps = seen * 1000 / (t - t0); seen = 0; t0 = t; if (!busy) show(); } raf(count); };
+  F.addEventListener('load', () => { raf(count); const w = setInterval(() => { if (A()) { clearInterval(w); place(); show(); F.focus(); } }, 200); });
+  addEventListener('resize', () => { place(); });
+  /* ---------- the heavy test: an eight rider race that rides itself, over and over ---------- */
+  const mid = a => a.slice().sort((x, y) => x - y)[a.length >> 1], lock = on => { busy = on; lab.querySelectorAll('button').forEach(b => { b.disabled = on; }); };
+  const check = () => { if (document.hidden) throw new Error('the page was hidden. Keep it in front and run it again'); if (dim && dim !== innerWidth + 'x' + innerHeight) throw new Error('the window changed size. Leave it alone and run it again'); };
+  async function race(slope) { const N = A().SN; N.auto = null; N.begin({ mode: 'race', slope, ch: 'biscuit', board: 0, skill: .94 }); for (let i = 0; i < 600 && !(N.mode === 'race' && N.riders.length > 7 && N.m && A().G.run); i++) await sleep(100); const o = N.riders.find(r => r.bot); if (!o) throw new Error('the race did not start'); const bot = new o.bot.constructor(N.me.k, { skill: .9, seed: 77, tricks: 1 }); N.auto = () => bot.think(); N.cd = .05; }
+  const far = () => { const N = A().SN; return !A().G.run || N.phase === 'done' || N.me.k.sx > N.c.L * .85; }; // start again well before the line, so no result is ever saved
+  async function live(sec, slope) { const d = []; let last = 0, used = 0; while (used < sec * 1000 || d.length < 3) { check(); if (far()) { await race(slope); last = 0; await two(); } A().G.paused = false; const t = await new Promise(raf); if (last) { d.push(t - last); used += t - last; } last = t; } const s = d.slice().sort((a, b) => a - b); return { fps: +(1000 * d.length / used).toFixed(1), slow: +(1000 / s[Math.floor(s.length * .95)]).toFixed(1) }; }
+  const px = new Uint8Array(4), frame = () => { const g = A(), gl = g.R.getContext(); g.step(1 / 60); g.R.setRenderTarget(null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
+  async function sizes(tag, slope) { const R = SIZES.map(() => []), P = []; for (let r = 0; r < 6; r++) for (let i = 0; i < 3; i++) { check(); out.textContent = `${tag}: timing ${r * 3 + i + 1} of 18`; if (far()) await race(slope); k = SIZES[i][0]; place(); await two(); frame(); frame(); const a = performance.now(); let n = 0, t; do { frame(); n++; t = performance.now() - a; } while (n < 60 && (t < 300 / FAST || n < 3)); R[i].push(t / n); P[i] = canvas().width * canvas().height; }
+    const ms = R.map(mid), mp = P.reduce((a, b) => a + b, 0) / 3, mt = ms.reduce((a, b) => a + b, 0) / 3, b = P.reduce((a, x, i) => a + (x - mp) * (ms[i] - mt), 0) / P.reduce((a, x) => a + (x - mp) ** 2, 0), a = mt - b * mp, need = b > 0 ? (ms[0] / 2 - a) / b / P[0] : -1; return { ms: ms.map(x => +x.toFixed(2)), side: need > .01 && need < 1 ? Math.round(Math.sqrt(need) * 100) : 0 }; }
+  async function heavy() {
+    const was = k; lock(true); $('now').textContent = 'Hands off for about 2 minutes'; let snd, vol;
+    try {
+      dim = ''; try { if (!document.fullscreenElement) await Promise.race([document.documentElement.requestFullscreen(), sleep(1500)]); } catch (e) { /* the window it has, then */ }
+      out.textContent = 'Waxing the boards'; const g = A(); g.setGame(6); g.Screens.main(); for (let i = 0; i < 300 && !(g.SN.on && g.SN.m); i++) await sleep(200); snd = g.snd; try { vol = snd.c; vol && vol.suspend(); } catch (e) { /* silent already */ }
+      const slope = g.SN.slopes[g.SN.slopes.length - 1].id; await sleep(1000); dim = innerWidth + 'x' + innerHeight; place(); await race(slope);
+      const ex = g.R.getContext().getExtension('WEBGL_debug_renderer_info'), rec = { game: 'seamrippers', when: new Date().toISOString(), gpu: ex ? g.R.getContext().getParameter(ex.UNMASKED_RENDERER_WEBGL) : '', window: dim, dpr: devicePixelRatio, cores: navigator.hardwareConcurrency || 0, slope, live: [], px: [] };
+      for (let i = 0; i < 3; i++) { k = SIZES[i][0]; place(); out.textContent = `Racing: ${SIZES[i][1].toLowerCase()}`; await race(slope); await sleep(1500 / FAST); rec.px.push(canvas().width + 'x' + canvas().height); rec.live.push(await live(8 / FAST, slope)); }
+      rec.before = await sizes('Before', slope); k = 1; place(); out.textContent = 'One minute of racing'; rec.minute = await live(60 / FAST, slope); rec.after = await sizes('After', slope); report(rec); window.HeavyResult = rec;
+      const c = document.createElement('button'); c.id = 'copy'; c.textContent = 'Copy results'; c.onclick = () => navigator.clipboard.writeText(JSON.stringify(rec)).then(() => { c.textContent = 'Copied. Paste it to Claude'; }, () => { c.textContent = 'Copying was refused'; }); out.append(c); setTimeout(() => out.scrollIntoView({ block: 'end' }), 100);
+    } catch (e) { console.warn(e); out.textContent = 'The test stopped: ' + (e && e.message || e) + '.'; }
+    try { const N = A().SN; N.auto = null; N.main(); if (vol) vol.resume(); } catch (e) { console.warn(e); }
+    dim = ''; if (document.fullscreenElement) document.exitFullscreen().catch(() => { }); lock(false); k = was; place(); show();
+  }
+  function report(r) { const a = r.after.ms, L = r.live, same = L[0].fps >= .93 * Math.max(...L.map(x => x.fps)); out.innerHTML = `<table><tr><td></td><td>FPS</td><td>Speed</td></tr>${SIZES.map((s, i) => `<tr><td>${s[1]}</td><td>${Math.round(L[i].fps)}</td><td>${(a[0] / a[i]).toFixed(2)}×</td></tr>`).join('')}</table><p>${same ? 'Full screen already runs as fast as the others, so a border would not look any faster.' : `Half the pixels played ${(L[1].fps / L[0].fps).toFixed(2)}× as fast.`} ${r.after.side ? `Twice the speed needs about ${r.after.side}% of the width and height.` : ''}</p>`; }
+  lab.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.id === 'copy' || (busy && b.id !== 'tog')) return; if (b.id === 'tog') { const s = lab.classList.toggle('shut'); b.textContent = s ? 'Size test' : 'Hide size test'; b.setAttribute('aria-expanded', !s); } else if (!A()) return; else if (b.id === 'edge') { fill = !fill; place(); } else if (b.id === 'heavy') { heavy(); return; } else { k = SIZES[b.dataset.i][0]; place(); } show(); F.focus(); });
+  place(); if (innerWidth < 700) $('tog').click();
+})();
+</script></body></html>
